@@ -1,0 +1,148 @@
+name: HCU Failure Retest Prototype
+
+on:
+    issue_comment:
+        types: [created]
+    workflow_run:
+        workflows: [HCU Full Test Prototype]
+        types: [completed]
+    push:
+        branches: [ci/hcu-failure-retest]
+        paths: [.github/hcu-retest-comment-trial.json]
+
+permissions: {}
+
+jobs:
+    plan:
+        name: Update report or prepare selected files
+        if: >-
+            github.repository == 'tangao11/TransformerEngine-das-fork' &&
+            (github.event_name != 'issue_comment' ||
+             (github.event.issue.pull_request && startsWith(github.event.comment.body, '/hcu-test ')))
+        concurrency:
+            group: hcu-failure-retest-report
+            cancel-in-progress: false
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        permissions:
+            actions: read
+            contents: read
+            pull-requests: write
+        outputs:
+            replay: ${{ steps.plan.outputs.replay }}
+            pr: ${{ steps.plan.outputs.pr }}
+        steps:
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+              with:
+                  python-version: '3.11'
+            - name: Read the full run and handle commands
+              id: plan
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  HCU_FULL_WORKFLOW: .github/workflows/hcu-retest-fixture-full.yml
+                  HCU_FULL_BRANCH: ci/hcu-failure-retest
+                  PR_NUMBER: ${{ github.event.issue.number }}
+                  COMMENT_ID: ${{ github.event.comment.id }}
+                  COMPLETED_RUN: ${{ github.event.workflow_run.id }}
+              run: |
+                  script=.github/scripts/hcu_failure_retest.py
+                  case "$GITHUB_EVENT_NAME" in
+                      issue_comment)
+                          pr=$PR_NUMBER
+                          python "$script" comment "$PR_NUMBER" "$COMMENT_ID" --output "plans/$COMMENT_ID"
+                          ;;
+                      workflow_run)
+                          python "$script" refresh "$COMPLETED_RUN"
+                          ;;
+                      push)
+                          config=.github/hcu-retest-comment-trial.json
+                          pr=$(jq -er '.pr | numbers' "$config")
+                          if jq -e 'has("refresh")' "$config" >/dev/null; then
+                              python "$script" refresh "$(jq -er '.refresh | numbers' "$config")"
+                          fi
+                          while read -r id; do
+                              python "$script" comment "$pr" "$id" --output "plans/$id"
+                          done < <(jq -r '.comments[]? | numbers' "$config")
+                          ;;
+                  esac
+                  if [[ -d plans ]]; then
+                      printf 'replay=true\npr=%s\n' "$pr" >> "$GITHUB_OUTPUT"
+                  fi
+            - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+              if: steps.plan.outputs.replay == 'true'
+              with:
+                  name: prepared-retests
+                  path: plans/
+                  if-no-files-found: error
+                  retention-days: 3
+
+    replay:
+        name: Replay selected files using the source wheel
+        needs: plan
+        if: needs.plan.outputs.replay == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+              with:
+                  python-version: '3.11'
+            - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+              with:
+                  name: prepared-retests
+                  path: plans/
+            - name: Run selected files
+              run: |
+                  python -m pip install pytest==8.2.1
+                  status=0
+                  for plan in plans/*; do
+                      python .github/scripts/hcu_failure_retest.py replay "$plan" || status=1
+                  done
+                  if [[ "$GITHUB_EVENT_NAME" != push ]]; then exit "$status"; fi
+                  jq -se '
+                      length == 2 and (map(.wheel_sha256) | unique | length == 1) and
+                      any(.[]; (.results | map(.id) == ["L0-1"]) and
+                          .env == {"PYTORCH_JIT":"0"} and .results[0].status == "passed") and
+                      any(.[]; (.results | map(.id) == ["L0-1","L0-2","L1-1"]) and
+                          .env == {} and all(.results[]; .status == "failed"))
+                  ' plans/*/outcome.json
+            - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+              if: always()
+              with:
+                  name: file-retest-results
+                  path: plans/*/outcome.json
+                  if-no-files-found: warn
+                  retention-days: 7
+
+    receipt:
+        name: Post the file-by-file results
+        needs: [plan, replay]
+        if: always() && needs.plan.outputs.replay == 'true' && needs.replay.result != 'cancelled'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            pull-requests: write
+        steps:
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+              with:
+                  python-version: '3.11'
+            - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+              with:
+                  name: file-retest-results
+                  path: results/
+            - name: Publish replay receipt
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  PR_NUMBER: ${{ needs.plan.outputs.pr }}
+              run: python .github/scripts/hcu_failure_retest.py receipt "$PR_NUMBER" results
