@@ -1,3 +1,7 @@
+# Copyright (c) 2026, Hygon Information Technology Co., Ltd. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
 """Create a CPU full-test fixture with the same wheel reuse contract as the prototype."""
 
 import hashlib

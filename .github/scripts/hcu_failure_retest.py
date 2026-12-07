@@ -1,3 +1,7 @@
+# Copyright (c) 2026, Hygon Information Technology Co., Ltd. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
 """Read a completed HCU full-run artifact and plan or replay failed files."""
 
 import argparse
