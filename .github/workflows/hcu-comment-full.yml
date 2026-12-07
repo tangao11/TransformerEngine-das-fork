@@ -1,0 +1,27 @@
+name: HCU PR Comment
+
+on:
+    issue_comment:
+        types: [created]
+
+permissions:
+    actions: write
+    contents: read
+    pull-requests: read
+
+jobs:
+    dispatch:
+        name: Dispatch HCU full tests
+        if: github.event.issue.pull_request && github.event.comment.body == '/hcu-test full'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
+            - name: Check comment and dispatch full tests
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  PR_NUMBER: ${{ github.event.issue.number }}
+                  COMMENT_ID: ${{ github.event.comment.id }}
+              run: node .github/scripts/dispatch_hcu_comment.cjs

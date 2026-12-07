@@ -27,6 +27,10 @@ on:
                 description: 'PR number to merge into the selected branch (leave empty to test the branch as-is)'
                 required: false
                 default: ''
+            pr-head-sha:
+                description: 'Expected PR head SHA (set by the PR comment trigger)'
+                required: false
+                default: ''
             torch-version:
                 description: 'Torch version to test'
                 required: false
@@ -114,6 +118,7 @@ jobs:
               env:
                 # Pass via env instead of inline ${{ }} so a manual input cannot inject shell commands.
                 PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr-number }}
+                EXPECTED_PR_HEAD: ${{ inputs.pr-head-sha }}
                 # The repo is private, so the fetch needs a token; pass it only to this one command so it never lands in .git/config.
                 GH_TOKEN: ${{ github.token }}
               run: |
@@ -122,6 +127,10 @@ jobs:
                 auth=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)
                 git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
                     fetch "https://github.com/${GITHUB_REPOSITORY}.git" "pull/${PR_NUMBER}/head:pr"
+                if [ -n "$EXPECTED_PR_HEAD" ] && [ "$(git rev-parse refs/heads/pr)" != "$EXPECTED_PR_HEAD" ]; then
+                    echo 'The PR head changed after the test was requested.' >&2
+                    exit 1
+                fi
                 git merge --no-ff --no-edit pr
 
             - name: install dtk and aicc
@@ -251,6 +260,7 @@ jobs:
               env:
                 # Pass via env instead of inline ${{ }} so a manual input cannot inject shell commands.
                 PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr-number }}
+                EXPECTED_PR_HEAD: ${{ inputs.pr-head-sha }}
                 # The repo is private, so the fetch needs a token; pass it only to this one command so it never lands in .git/config.
                 GH_TOKEN: ${{ github.token }}
               run: |
@@ -259,6 +269,10 @@ jobs:
                 auth=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)
                 git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
                     fetch "https://github.com/${GITHUB_REPOSITORY}.git" "pull/${PR_NUMBER}/head:pr"
+                if [ -n "$EXPECTED_PR_HEAD" ] && [ "$(git rev-parse refs/heads/pr)" != "$EXPECTED_PR_HEAD" ]; then
+                    echo 'The PR head changed after the test was requested.' >&2
+                    exit 1
+                fi
                 git merge --no-ff --no-edit pr
 
             # checkout 默认不拉 submodule, 而 tests/cpp 的 cmake 需要 hipify_torch(Hipify 模块)
@@ -393,6 +407,7 @@ jobs:
               env:
                 # Pass via env instead of inline ${{ }} so a manual input cannot inject shell commands.
                 PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr-number }}
+                EXPECTED_PR_HEAD: ${{ inputs.pr-head-sha }}
                 # The repo is private, so the fetch needs a token; pass it only to this one command so it never lands in .git/config.
                 GH_TOKEN: ${{ github.token }}
               run: |
@@ -401,6 +416,10 @@ jobs:
                 auth=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)
                 git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
                     fetch "https://github.com/${GITHUB_REPOSITORY}.git" "pull/${PR_NUMBER}/head:pr"
+                if [ -n "$EXPECTED_PR_HEAD" ] && [ "$(git rev-parse refs/heads/pr)" != "$EXPECTED_PR_HEAD" ]; then
+                    echo 'The PR head changed after the test was requested.' >&2
+                    exit 1
+                fi
                 git merge --no-ff --no-edit pr
 
             # checkout 默认不拉 submodule, 而 tests/cpp 的 cmake 需要 hipify_torch(Hipify 模块)
