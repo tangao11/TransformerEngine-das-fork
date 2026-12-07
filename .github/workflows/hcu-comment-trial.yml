@@ -1,0 +1,28 @@
+name: HCU Comment Dispatch Trial
+
+on:
+    push:
+        branches: [ci/hcu-comment-full]
+        paths: [.github/workflows/hcu-comment-trial.yml]
+
+permissions:
+    actions: write
+    contents: read
+    pull-requests: read
+
+jobs:
+    dispatch:
+        name: Verify the real fork PR comment
+        if: github.repository == 'tangao11/TransformerEngine-das-fork'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
+            - name: Run the comment dispatcher
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  PR_NUMBER: '1'
+                  COMMENT_ID: '7470335823'
+              run: node .github/scripts/dispatch_hcu_comment.cjs
